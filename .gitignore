@@ -4,5 +4,7 @@ out*/
 publish*/
 portable-single/
 data/
+accounts.json
+accounts.json.*
 *.user
 *.log

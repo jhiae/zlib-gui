@@ -9,6 +9,7 @@ public static class AppPaths
 
     public static string SettingsPath => Path.Combine(DataDir, "settings.json");
     public static string FavoritesPath => Path.Combine(DataDir, "favorites.json");
+    public static string AccountsPath => Path.Combine(DataDir, "accounts.json");
     public static string HomeDir => Path.Combine(DataDir, "home");
 
     private static string ResolveDataDir()
@@ -38,6 +39,7 @@ public static class AppPaths
         {
             CopyIfMissing(Path.Combine(legacy, "settings.json"), SettingsPath);
             CopyIfMissing(Path.Combine(legacy, "favorites.json"), FavoritesPath);
+            CopyIfMissing(Path.Combine(legacy, "accounts.json"), AccountsPath);
         }
 
         var legacySession = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config", "zlib");

@@ -35,18 +35,22 @@ public class MainForm : Form
     private int searchTotalPages;
     private string lastQuery = "";
 
-    private readonly System.Windows.Forms.Timer authTimer = new() { Interval = 60000 };
+    private readonly System.Windows.Forms.Timer authTimer = new() { Interval = 30000 };
     private bool authBusy;
 
     private readonly string SettingsPath = AppPaths.SettingsPath;
 
     private string DownloadDir = "";
     private string domainPending = "";
+    private volatile string currentDomain = "";
+    private AccountManager accounts = null!;
 
     public MainForm()
     {
         AppPaths.MigrateLegacy();
         LoadSettings();
+        accounts = new AccountManager(() => currentDomain);
+        accounts.StateChanged += OnAccountStateChanged;
         BuildUi();
         try { Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
         authTimer.Tick += async (s, e) => await RefreshAuthAsync(skipDoctor: true);
@@ -76,6 +80,7 @@ public class MainForm : Form
         Cli.WorkDir = Path.GetTempPath();
         if (string.IsNullOrWhiteSpace(DownloadDir))
             DownloadDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "zlib-downloads");
+        currentDomain = domainPending;
     }
 
     private static string FindZlibExe()
@@ -121,7 +126,8 @@ public class MainForm : Form
     private Control BuildSettingsPanel()
     {
         var panel = new Panel { Dock = DockStyle.Top, AutoSize = true, Padding = new Padding(10, 8, 10, 6) };
-        var table = new TableLayoutPanel { AutoSize = true, ColumnCount = 1 };
+        var table = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, Dock = DockStyle.Top };
+        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
@@ -131,8 +137,11 @@ public class MainForm : Form
         table.Controls.Add(BuildLoginRow(), 0, 2);
         lblAuth = new Label
         {
-            AutoSize = true,
-            Margin = new Padding(78, 4, 0, 0),
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            Height = 26,
+            AutoEllipsis = true,
+            Margin = new Padding(94, 4, 8, 0),
             Font = new Font(Font, FontStyle.Bold),
             ForeColor = Color.Firebrick,
             Text = "登录状态：正在检查…",
@@ -151,7 +160,7 @@ public class MainForm : Form
 
     private Control BuildExeRow()
     {
-        var row = Row(3, new ColumnStyle(SizeType.Absolute, 70), new ColumnStyle(SizeType.Absolute, 640), new ColumnStyle(SizeType.AutoSize));
+        var row = Row(3, new ColumnStyle(SizeType.Absolute, 96), new ColumnStyle(SizeType.Absolute, 620), new ColumnStyle(SizeType.AutoSize));
         txtExe = new TextBox { Dock = DockStyle.Fill, Text = Cli.Exe ?? "" };
         row.Controls.Add(MakeLabel("zlib.exe"), 0, 0);
         row.Controls.Add(txtExe, 1, 0);
@@ -161,7 +170,7 @@ public class MainForm : Form
 
     private Control BuildDirRow()
     {
-        var row = Row(4, new ColumnStyle(SizeType.Absolute, 70), new ColumnStyle(SizeType.Absolute, 380), new ColumnStyle(SizeType.AutoSize), new ColumnStyle(SizeType.AutoSize));
+        var row = Row(4, new ColumnStyle(SizeType.Absolute, 96), new ColumnStyle(SizeType.Absolute, 360), new ColumnStyle(SizeType.AutoSize), new ColumnStyle(SizeType.AutoSize));
         txtDownloadDir = new TextBox { Dock = DockStyle.Fill, Text = DownloadDir };
         row.Controls.Add(MakeLabel("下载目录"), 0, 0);
         row.Controls.Add(txtDownloadDir, 1, 0);
@@ -172,13 +181,22 @@ public class MainForm : Form
 
     private Control BuildLoginRow()
     {
-        var row = Row(5, new ColumnStyle(SizeType.Absolute, 70), new ColumnStyle(SizeType.Absolute, 260), new ColumnStyle(SizeType.AutoSize), new ColumnStyle(SizeType.AutoSize), new ColumnStyle(SizeType.AutoSize));
+        var row = Row(6,
+            new ColumnStyle(SizeType.Absolute, 96),
+            new ColumnStyle(SizeType.Absolute, 250),
+            new ColumnStyle(SizeType.AutoSize),
+            new ColumnStyle(SizeType.AutoSize),
+            new ColumnStyle(SizeType.AutoSize),
+            new ColumnStyle(SizeType.AutoSize));
         cmbDomain = new ComboBox { Dock = DockStyle.Fill, DropDownStyle = ComboBoxStyle.DropDown, Text = domainPending };
+        currentDomain = cmbDomain.Text.Trim();
+        cmbDomain.TextChanged += (s, e) => currentDomain = cmbDomain.Text.Trim();
         row.Controls.Add(MakeLabel("登录域名"), 0, 0);
         row.Controls.Add(cmbDomain, 1, 0);
         row.Controls.Add(NewButton("检测域名", () => _ = RunDoctorAsync()), 2, 0);
         row.Controls.Add(NewButton("登录", () => _ = RunLoginAsync()), 3, 0);
         row.Controls.Add(NewButton("退出登录", () => _ = RunLogoutAsync()), 4, 0);
+        row.Controls.Add(NewButton("账户管理…", OpenAccountsManager), 5, 0);
         return row;
     }
 
@@ -232,11 +250,16 @@ public class MainForm : Form
 
     private async Task RunLogoutAsync()
     {
-        var (r, ex) = await Cli.RunSafelyAsync("logout");
-        if (ex != null) { lblAuth.Text = "登录状态：未知"; SetStatus($"退出登录失败：{ex.Message}", true); return; }
-        lblAuth.Text = "登录状态：未登录";
-        lblAuth.ForeColor = Color.Firebrick;
-        SetStatus("已删除本地登录会话。");
+        var result = await accounts.LogoutAsync();
+        RenderAuthState();
+        SetStatus(result.Message, !result.Ok);
+    }
+
+    private void OpenAccountsManager()
+    {
+        using var dlg = new AccountsForm(accounts);
+        dlg.ShowDialog(this);
+        RenderAuthState();
     }
 
     // ---------------- tabs ----------------
@@ -262,6 +285,7 @@ public class MainForm : Form
         p.SetDownloadDir(DownloadDir);
         p.DownloadProgress += OnDownloadProgress;
         p.DownloadFinished += OnDownloadFinished;
+        p.DownloadHandler = (book, dir, progress) => accounts.DownloadBookAsync(book, dir, progress);
     }
 
     private TabPage BuildFavoritesTab()
@@ -382,7 +406,7 @@ public class MainForm : Form
         if (q.Length == 0) { SetStatus("请输入检索词。", true); return; }
         if (q != lastQuery) { searchPage = 1; lastQuery = q; }
 
-        var sb = new StringBuilder($"search \"{Escape(q)}\" --json --count 30 --page {searchPage}");
+        var sb = new StringBuilder($"search {Cli.QuoteArg(q)} --json --count 30 --page {searchPage}");
         foreach (var (ext, cb) in extChecks) if (cb.Checked) sb.Append($" --ext {ext}");
         var lang = cmbLang.SelectedItem?.ToString();
         if (lang is not (null or "不限")) sb.Append($" --language {lang}");
@@ -461,40 +485,72 @@ public class MainForm : Form
         authBusy = true;
         try
         {
-            var (r, ex) = await Cli.RunSafelyAsync("profile --json", TimeSpan.FromSeconds(30));
-            if (ex != null)
-            {
-                lblAuth.Text = $"登录状态：zlib.exe 不可用（{ex.Message}）";
-                lblAuth.ForeColor = Color.Firebrick;
-                return;
-            }
-            if (r.ExitCode == 3 || (r.ExitCode != 0 && r.Stderr.Contains("not logged in", StringComparison.OrdinalIgnoreCase)))
-            {
-                lblAuth.Text = "登录状态：未登录 — 请选择域名并点“登录”";
-                lblAuth.ForeColor = Color.Firebrick;
-                if (!skipDoctor) _ = RunDoctorAsync();
-                return;
-            }
-            if (r.ExitCode != 0) { lblAuth.Text = "登录状态：检查失败"; lblAuth.ForeColor = Color.Firebrick; return; }
-            try
-            {
-                var root = JsonDocument.Parse(r.Stdout).RootElement;
-                string Get(string k) => root.TryGetProperty(k, out var v)
-                    ? (v.ValueKind == JsonValueKind.String ? v.GetString() : v.ToString()) : "";
-                var name = Get("name");
-                var email = Get("email");
-                var remaining = Get("daily_remaining");
-                var allowed = Get("daily_allowed");
-                lblAuth.Text = $"登录状态：已登录 {name}（{email}）  今日剩余下载 {remaining}/{allowed}";
-                lblAuth.ForeColor = Color.ForestGreen;
-            }
-            catch
-            {
-                lblAuth.Text = "登录状态：已登录";
-                lblAuth.ForeColor = Color.ForestGreen;
-            }
+            await accounts.RefreshProfileAsync(waitIfBusy: !skipDoctor);
+            var snap = accounts.GetStateSnapshot();
+            RenderAuthState(snap);
+            if (snap.Session == SessionState.NotLoggedIn && !skipDoctor) _ = RunDoctorAsync();
         }
         finally { authBusy = false; }
+    }
+
+    private void OnAccountStateChanged()
+    {
+        if (IsDisposed || Disposing) return;
+        try
+        {
+            if (InvokeRequired)
+            {
+                BeginInvoke(new Action(RenderAuthState));
+            }
+            else
+            {
+                RenderAuthState();
+            }
+        }
+        catch { }
+    }
+
+    private void RenderAuthState() => RenderAuthState(accounts.GetStateSnapshot());
+
+    private void RenderAuthState(AccountStateSnapshot snap)
+    {
+        if (lblAuth == null || lblAuth.IsDisposed) return;
+        var savedText = snap.TotalAccounts > 0
+            ? $"  ｜  账号清单 {snap.EnabledAccounts}/{snap.TotalAccounts} 启用"
+            : "";
+        switch (snap.Session)
+        {
+            case SessionState.LoggedIn when snap.Profile != null:
+            {
+                var profile = snap.Profile;
+                var remaining = profile.QuotaKnown && profile.DailyRemaining.HasValue
+                    ? profile.DailyRemaining.Value.ToString()
+                    : "未知";
+                var allowed = profile.DailyAllowed.HasValue ? "/" + profile.DailyAllowed.Value : "";
+                var stale = string.IsNullOrWhiteSpace(snap.Error) ? "" : "（额度刷新暂失败）";
+                lblAuth.Text = $"登录状态：已登录 {profile.Name}（{profile.Email}）  今日剩余下载 {remaining}{allowed}{savedText}{stale}";
+                lblAuth.ForeColor = Color.ForestGreen;
+                break;
+            }
+            case SessionState.NotLoggedIn:
+                lblAuth.Text = snap.EnabledAccounts > 0
+                    ? $"登录状态：未登录 — 下载时会自动尝试 {snap.EnabledAccounts} 个已启用保存账号{savedText}"
+                    : "登录状态：未登录 — 请选择域名并点“登录”";
+                lblAuth.ForeColor = Color.Firebrick;
+                break;
+            case SessionState.Error:
+                lblAuth.Text = "登录状态：" + (snap.Error ?? "检查失败");
+                lblAuth.ForeColor = Color.Firebrick;
+                break;
+            default:
+                lblAuth.Text = "登录状态：正在检查…";
+                lblAuth.ForeColor = Color.Firebrick;
+                break;
+        }
+        if (snap.VaultLoadError != null)
+        {
+            lblAuth.Text += "  ｜  账号清单无法读取";
+        }
     }
 
     private async Task RunDoctorAsync()
@@ -524,6 +580,7 @@ public class MainForm : Form
             {
                 cmbDomain.Text = domains[0];
                 domainPending = domains[0];
+                currentDomain = domains[0];
             }
             SetStatus(domains.Count > 0 ? $"检测到 {domains.Count} 个可用域名，已填入“登录域名”。" : "未检测到可用域名。", domains.Count == 0);
         }
@@ -538,25 +595,33 @@ public class MainForm : Form
         using var dlg = new LoginForm(cmbDomain.Text.Trim());
         if (dlg.ShowDialog() != DialogResult.OK) return;
 
-        var sb = new StringBuilder("login ");
-        if (!string.IsNullOrWhiteSpace(dlg.CookieFile))
-            sb.Append($"--cookies \"{Escape(dlg.CookieFile!)}\"");
-        else
-            sb.Append($"--email \"{Escape(dlg.Email)}\" --password \"{Escape(dlg.Password)}\"");
-        if (!string.IsNullOrWhiteSpace(dlg.Domain)) sb.Append($" --domain \"{Escape(dlg.Domain)}\"");
-
         SetStatus("正在登录…");
-        var (r, ex) = await Cli.RunSafelyAsync(sb.ToString(), TimeSpan.FromSeconds(60));
-        if (ex != null) { SetStatus($"登录失败：{ex.Message}", true); return; }
-        if (r.ExitCode == 0)
+        LoginResult result;
+        if (!string.IsNullOrWhiteSpace(dlg.CookieFile))
         {
-            SetStatus("登录成功！");
-            await RefreshAuthAsync();
+            result = await accounts.LoginWithCookiesAsync(dlg.CookieFile!, dlg.Domain);
         }
         else
         {
-            var err = FirstLine(r.Stderr) ?? $"退出码 {r.ExitCode}";
-            SetStatus($"登录失败：{err}。若为 Authorization failed，可尝试在登录对话框导入浏览器 cookie，或更换域名。", true);
+            result = await accounts.LoginWithPasswordAsync(dlg.Email, dlg.Password, dlg.Domain, dlg.RememberAccount);
+        }
+        if (result.Ok)
+        {
+            if (!string.IsNullOrWhiteSpace(dlg.Domain))
+            {
+                domainPending = dlg.Domain;
+                cmbDomain.Text = dlg.Domain;
+                currentDomain = dlg.Domain;
+            }
+            RenderAuthState();
+            SetStatus(result.Message);
+        }
+        else
+        {
+            var msg = result.Message;
+            if (msg.Contains("Authorization failed", StringComparison.OrdinalIgnoreCase))
+                msg += "。可尝试在登录对话框导入浏览器 cookie，或更换域名";
+            SetStatus($"登录失败：{msg}", true);
         }
     }
 
@@ -615,5 +680,4 @@ public class MainForm : Form
         return i > 0 ? s[..i].Trim() : s;
     }
 
-    private static string Escape(string s) => s.Replace("\"", "\\\"");
 }

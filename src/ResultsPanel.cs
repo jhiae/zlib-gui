@@ -16,6 +16,9 @@ public class ResultsPanel : UserControl
     /// <summary>Raised as (book, added) when a right-click favorite toggle happens.</summary>
     public event Action<Book, bool>? FavoriteToggled;
 
+    /// <summary>Optional account-aware download handler: (book, directory, progress) → result.</summary>
+    public Func<Book, string, Action<int, string>, Task<BookDownloadResult>>? DownloadHandler { get; set; }
+
     private List<Book> books = new();
     private string downloadDir = "";
     private bool busy;
@@ -184,7 +187,10 @@ public class ResultsPanel : UserControl
             var (ok, detail) = await DownloadOneAsync(b);
             if (ok) done++;
             else { failed++; lastErr = detail; }
-            DownloadProgress?.Invoke(b.Name, 100, $"已完成 {done + failed}/{selected.Count} 本");
+            if (ok)
+                DownloadProgress?.Invoke(b.Name, 100, $"已完成 {done + failed}/{selected.Count} 本");
+            else
+                DownloadProgress?.Invoke(b.Name, -1, detail);
         }
 
         var summary = $"下载完成：成功 {done}，失败 {failed}。保存位置：{downloadDir}";
@@ -199,8 +205,24 @@ public class ResultsPanel : UserControl
 
     private async Task<(bool ok, string detail)> DownloadOneAsync(Book b)
     {
+        if (DownloadHandler != null)
+        {
+            try
+            {
+                var result = await DownloadHandler(b, downloadDir, (percent, detail) =>
+                {
+                    DownloadProgress?.Invoke(b.Name, percent, detail);
+                });
+                return (result.Ok, result.Detail);
+            }
+            catch (Exception error)
+            {
+                return (false, "下载失败：" + error.Message);
+            }
+        }
+
         var timeout = TimeSpan.FromMinutes(15);
-        var args = $"download \"{b.Id}\" --json --dir \"{downloadDir}\"";
+        var args = $"download {Cli.QuoteArg(b.Id)} --json --dir {Cli.QuoteArg(downloadDir)}";
         string lastLine = "";
         var (r, ex) = await Cli.RunDownloadTimeoutAsync(args, line =>
         {

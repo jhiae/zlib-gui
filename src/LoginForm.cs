@@ -11,11 +11,13 @@ public class LoginForm : Form
     private readonly TextBox txtPassword;
     private readonly TextBox txtDomain;
     private readonly TextBox txtCookie;
+    private readonly CheckBox chkRemember;
 
     public string Email => txtEmail.Text.Trim();
     public string Password => txtPassword.Text;
     public string Domain => txtDomain.Text.Trim();
     public string? CookieFile => string.IsNullOrWhiteSpace(txtCookie.Text) ? null : txtCookie.Text.Trim();
+    public bool RememberAccount => chkRemember.Checked && string.IsNullOrWhiteSpace(CookieFile);
 
     public LoginForm(string suggestedDomain)
     {
@@ -31,18 +33,43 @@ public class LoginForm : Form
         txtPassword = new TextBox { Dock = DockStyle.Fill, UseSystemPasswordChar = true };
         txtDomain = new TextBox { Dock = DockStyle.Fill, Text = suggestedDomain, PlaceholderText = "例如 https://zlib.bz（可留空，使用已保存域名）" };
         txtCookie = new TextBox { Dock = DockStyle.Fill, PlaceholderText = "可选：Netscape 格式 cookie 文件路径（登录报 Authorization failed 时使用）" };
+        chkRemember = new CheckBox
+        {
+            Text = "保存此账号（本机加密，额度不足时自动切换）",
+            Checked = true,
+            AutoSize = true,
+            Margin = new Padding(0, 6, 0, 0),
+        };
+        bool rememberPreference = true;
+        txtCookie.TextChanged += (s, e) =>
+        {
+            if (!string.IsNullOrWhiteSpace(txtCookie.Text))
+            {
+                if (chkRemember.Enabled)
+                {
+                    rememberPreference = chkRemember.Checked;
+                    chkRemember.Checked = false;
+                    chkRemember.Enabled = false;
+                }
+            }
+            else if (!chkRemember.Enabled)
+            {
+                chkRemember.Enabled = true;
+                chkRemember.Checked = rememberPreference;
+            }
+        };
 
         var grid = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 3,
-            RowCount = 5,
+            RowCount = 6,
             Padding = new Padding(14),
         };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < 6; i++)
             grid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         grid.Controls.Add(MakeLabel("邮箱:"), 0, 0);
@@ -67,6 +94,22 @@ public class LoginForm : Form
         };
         grid.Controls.Add(pickCookie, 2, 3);
 
+        grid.Controls.Add(chkRemember, 1, 4);
+        grid.SetColumnSpan(chkRemember, 2);
+
+        var securityHint = new Label
+        {
+            Text = "密码清单使用 Windows DPAPI 加密，仅当前电脑的当前 Windows 用户可解密；不会上传，也不会显示在日志中。Cookie 登录无法保存密码。",
+            AutoSize = false,
+            Dock = DockStyle.Fill,
+            ForeColor = SystemColors.GrayText,
+            MaximumSize = new Size(400, 0),
+            Margin = new Padding(0, 6, 0, 0),
+        };
+        grid.Controls.Add(securityHint, 1, 5);
+        grid.SetColumnSpan(securityHint, 2);
+        grid.RowStyles[5] = new RowStyle(SizeType.Absolute, 36);
+
         var ok = new Button { Text = "登 录", DialogResult = DialogResult.OK, AutoSize = true, Padding = new Padding(14, 4, 14, 4) };
         var cancel = new Button { Text = "取消", DialogResult = DialogResult.Cancel, AutoSize = true, Padding = new Padding(14, 4, 14, 4) };
         var buttons = new FlowLayoutPanel
@@ -79,16 +122,16 @@ public class LoginForm : Form
         buttons.Controls.Add(cancel);
         buttons.Controls.Add(ok);
 
-        // Buttons first (bottom-docked), then the fill grid.
-        Controls.Add(buttons);
+        // Fill first, then bottom-docked buttons so the buttons always reserve space.
         Controls.Add(grid);
+        Controls.Add(buttons);
         AcceptButton = ok;
         CancelButton = cancel;
 
         // size to content
         AcceptButton = ok;
-        int w = 440;
-        int h = 300;
+        int w = 570;
+        int h = 420;
         ClientSize = new Size(w, h);
     }
 

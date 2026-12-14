@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
 
 namespace ZlibGui;
@@ -27,6 +28,41 @@ public static class Cli
 {
     public static string? Exe;      // resolved path to zlib.exe
     public static string WorkDir;   // where to launch from
+
+    /// <summary>Quote one argument for the Windows command line used by ProcessStartInfo.Arguments.</summary>
+    public static string QuoteArg(string? arg)
+    {
+        if (string.IsNullOrEmpty(arg)) return "\"\"";
+        if (!arg.Any(c => char.IsWhiteSpace(c) || c == '"')) return arg;
+
+        var sb = new StringBuilder(arg.Length + 8);
+        sb.Append('"');
+        int backslashes = 0;
+        foreach (var c in arg)
+        {
+            if (c == '\\')
+            {
+                backslashes++;
+                continue;
+            }
+            if (c == '"')
+            {
+                sb.Append('\\', backslashes * 2 + 1);
+                sb.Append('"');
+                backslashes = 0;
+                continue;
+            }
+            if (backslashes > 0)
+            {
+                sb.Append('\\', backslashes);
+                backslashes = 0;
+            }
+            sb.Append(c);
+        }
+        if (backslashes > 0) sb.Append('\\', backslashes * 2);
+        sb.Append('"');
+        return sb.ToString();
+    }
 
     private static ProcessStartInfo Ps(string args)
     {
@@ -120,6 +156,7 @@ public static class Cli
             throw new TimeoutException("download timed out");
         }
         await exitTask;
+        p.WaitForExit();
         string stdout, stderr;
         lock (stdoutSb) stdout = stdoutSb.ToString();
         lock (stderrSb) stderr = stderrSb.ToString();
