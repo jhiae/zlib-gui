@@ -19,7 +19,7 @@
 
 ## 下载与运行
 
-1. 前往本仓库的 Releases 页面，下载最新版 `zlib-gui-portable-win-x64.zip`。
+1. 前往 [Releases 页面](https://github.com/jhiae/zlib-gui/releases/latest)，下载最新版 `zlib-gui-portable-win-x64.zip`（当前版本 v1.0.0）。
 2. 解压到任意文件夹（例如 `D:\Tools\zlib-gui`）。
 3. 双击 `zlib-gui.exe`（或 `启动.bat`）即可运行。
 
