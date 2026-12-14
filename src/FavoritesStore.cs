@@ -23,10 +23,12 @@ public static class FavoritesStore
         Save();
     }
 
-    public static void Remove(string id)
+    public static bool Remove(string id)
     {
-        if (string.IsNullOrEmpty(id)) return;
-        if (Books.RemoveAll(b => b.Id == id) > 0) Save();
+        if (string.IsNullOrEmpty(id)) return false;
+        if (Books.RemoveAll(b => b.Id == id) == 0) return false;
+        Save();
+        return true;
     }
 
     private static void Save()

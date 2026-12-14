@@ -17,7 +17,6 @@ public class ResultsPanel : UserControl
     public event Action<Book, bool>? FavoriteToggled;
 
     private List<Book> books = new();
-    private Book? contextBook;
     private string downloadDir = "";
     private bool busy;
 
@@ -49,7 +48,7 @@ public class ResultsPanel : UserControl
         var menuRemove = new ToolStripMenuItem("从收藏夹移除");
         menuAdd.Click += (s, e) =>
         {
-            var b = contextBook;
+            var b = (s as ToolStripMenuItem)?.Tag as Book;
             if (b == null) return;
             if (FavoritesStore.Contains(b.Id)) { lblSummary.Text = "这本书已经在收藏夹里了。"; return; }
             FavoritesStore.Add(b);
@@ -58,9 +57,9 @@ public class ResultsPanel : UserControl
         };
         menuRemove.Click += (s, e) =>
         {
-            var b = contextBook;
+            var b = (s as ToolStripMenuItem)?.Tag as Book;
             if (b == null) return;
-            FavoritesStore.Remove(b.Id);
+            if (!FavoritesStore.Remove(b.Id)) return;
             FavoriteToggled?.Invoke(b, false);
             lblSummary.Text = $"已从收藏夹移除“{b.Name}”。";
         };
@@ -70,21 +69,18 @@ public class ResultsPanel : UserControl
         {
             if (e.Button != MouseButtons.Right) return;
             var item = list.GetItemAt(e.X, e.Y);
-            contextBook = item?.Tag as Book;
-            if (item != null)
-            {
-                list.SelectedItems.Clear();
-                item.Selected = true;
-            }
+            list.SelectedItems.Clear();
+            if (item != null) item.Selected = true;
         };
         favMenu.Opening += (s, e) =>
         {
-            if (contextBook == null && list.SelectedItems.Count > 0)
-                contextBook = list.SelectedItems[0].Tag as Book;
-            menuAdd.Enabled = contextBook != null && !FavoritesStore.Contains(contextBook.Id);
-            menuRemove.Enabled = contextBook != null && FavoritesStore.Contains(contextBook.Id);
+            var target = list.SelectedItems.Count == 1 ? list.SelectedItems[0].Tag as Book : null;
+            menuAdd.Tag = target;
+            menuRemove.Tag = target;
+            menuAdd.Enabled = target != null && !FavoritesStore.Contains(target.Id);
+            menuRemove.Enabled = target != null && FavoritesStore.Contains(target.Id);
+            if (target == null) e.Cancel = true;
         };
-        favMenu.Closed += (s, e) => contextBook = null;
         list.ContextMenuStrip = favMenu;
 
         list.SelectedIndexChanged += (s, e) =>
