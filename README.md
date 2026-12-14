@@ -19,7 +19,7 @@
 
 ## 下载与运行
 
-1. 前往 [Releases 页面](https://github.com/jhiae/zlib-gui/releases/latest)，下载最新版 `zlib-gui-portable-win-x64.zip`（当前版本 v1.0.0）。
+1. 前往 [Releases 页面](https://github.com/jhiae/zlib-gui/releases/latest)，下载最新版 `zlib-gui-portable-win-x64.zip`（当前版本 v1.0.1）。
 2. 解压到任意文件夹（例如 `D:\Tools\zlib-gui`）。
 3. 双击 `zlib-gui.exe`（或 `启动.bat`）即可运行。
 
@@ -85,6 +85,18 @@ scripts/
 docs/
   icon.png            图标预览
 ```
+
+## 更新日志
+
+### v1.0.1
+
+- 修复在“收藏”页右键“从收藏夹移除”无反应的问题：现在会准确移除所点击的条目，并立即刷新列表和 `data\favorites.json`。
+- 改进右键菜单目标绑定，避免收藏 / 取消收藏作用到其他条目。
+- 发布包不再附带调试符号（`.pdb`），编译产物不包含本机用户路径。
+
+### v1.0.0
+
+- 首个公开版本：登录 / 退出、域名检测、搜索筛选与分页、右键收藏、本地收藏夹、批量下载、下载配额实时刷新、图书馆图标与绿色便携打包。
 
 ## 致谢与许可
 
