@@ -1,0 +1,8 @@
+bin/
+obj/
+out*/
+publish*/
+portable-single/
+data/
+*.user
+*.log
